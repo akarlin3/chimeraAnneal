@@ -231,16 +231,18 @@ def fit_weibull_survival(
         return (ll_sc_max - _profile_weibull_loglik(k_val, t_sc, d_events, sum_log_sc)) - thr
 
     k_lo, k_hi = float("nan"), float("nan")
-    lo_probe = max(0.03, 0.5 * k_hat)
-    while lo_probe > 0.03 and _gap(lo_probe) < 0.0:
-        lo_probe *= 0.5
-    if _gap(lo_probe) > 0.0:
+    lo_probe = max(0.0205, 0.5 * k_hat)
+    while lo_probe > 0.0205 and math.isfinite(_gap(lo_probe)) and _gap(lo_probe) < 0.0:
+        lo_probe = max(0.0205, lo_probe * 0.5)
+    lo_gap = _gap(lo_probe)
+    if math.isfinite(lo_gap) and lo_gap > 0.0:
         k_lo = float(optimize.brentq(_gap, lo_probe, k_hat, xtol=1e-6))
 
-    hi_probe = min(50.0, 2.0 * k_hat)
-    while hi_probe < 50.0 and _gap(hi_probe) < 0.0:
-        hi_probe *= 1.8
-    if _gap(hi_probe) > 0.0:
+    hi_probe = min(59.95, 2.0 * k_hat)
+    while hi_probe < 59.95 and math.isfinite(_gap(hi_probe)) and _gap(hi_probe) < 0.0:
+        hi_probe = min(59.95, hi_probe * 1.8)
+    hi_gap = _gap(hi_probe)
+    if math.isfinite(hi_gap) and hi_gap > 0.0:
         k_hi = float(optimize.brentq(_gap, k_hat, hi_probe, xtol=1e-6))
 
     # PCG64 bootstrap CI on scale_lambda (and fallback shape CI if needed)
@@ -260,7 +262,7 @@ def fit_weibull_survival(
             slog = float(np.sum(np.log(tb[eb == 1])))
             rb = optimize.minimize_scalar(
                 lambda lk: -_profile_weibull_loglik(math.exp(lk), tb, db, slog),
-                bounds=(math.log(0.1), math.log(25.0)),
+                bounds=(math.log(0.05), math.log(40.0)),
                 method="bounded",
             )
             kb = float(math.exp(float(rb.x)))
@@ -274,8 +276,9 @@ def fit_weibull_survival(
                 float(np.percentile(boot_lams, q_lo)),
                 float(np.percentile(boot_lams, q_hi)),
             )
-            if not math.isfinite(k_lo) or not math.isfinite(k_hi):
+            if not math.isfinite(k_lo):
                 k_lo = float(np.percentile(boot_ks, q_lo))
+            if not math.isfinite(k_hi):
                 k_hi = float(np.percentile(boot_ks, q_hi))
 
     aging = bool(k_hat > 1.0 and (math.isfinite(k_lo) and k_lo > 1.0) and lrt_p < alpha)
