@@ -10,11 +10,23 @@ within a post-crossing verification horizon.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, TypedDict
 
 import numpy as np
 
 from .substrates import MeanFieldTrajectory, RingTrajectory, kemeth_curvature_g0
+
+
+class HysteresisGateResult(TypedDict):
+    """Typed dictionary returned by ``hold_time_hysteresis_gate``."""
+
+    t_graze: float
+    event_graze: int
+    t_abs: float
+    event_abs: int
+    n_grazes: int
+    graze_times: tuple[float, ...]
+    overtrigger_fraction: float
 
 
 @dataclass(frozen=True)
@@ -65,7 +77,7 @@ def hold_time_hysteresis_gate(
     recovery_hold: float = 5.0,
     verification_horizon: float = 120.0,
     direction: Literal["above", "below"] = "above",
-) -> dict[str, float | int | tuple[float, ...]]:
+) -> HysteresisGateResult:
     """Apply a two-level hold-time hysteresis gate to an order-parameter trace.
 
     Parameters
@@ -291,7 +303,7 @@ def detect_chimera_collapse(
         t_abs=float(gate["t_abs"]),
         event_abs=int(gate["event_abs"]),
         n_grazes=int(gate["n_grazes"]),
-        graze_times=gate["graze_times"],  # type: ignore[arg-type]
+        graze_times=gate["graze_times"],
         overtrigger_fraction=float(gate["overtrigger_fraction"]),
         mean_chimera_coherence=coherence,
         mean_curvature_g0=mean_g0,
