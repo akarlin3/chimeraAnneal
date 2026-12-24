@@ -129,6 +129,56 @@ def test_graze_vs_absorption_separation() -> None:
     real_det = detect_chimera_collapse(real_traj)
     assert real_det.t_abs >= real_det.t_graze
 
+    # Late self-healing graze recovering just before t_max (< recovery_hold remaining)
+    t_late = np.linspace(0.0, 100.0, 1001)
+    sig_late = np.full_like(t_late, 0.50)
+    sig_late[(t_late >= 90.0) & (t_late <= 96.0)] = 0.92
+    gate_late = hold_time_hysteresis_gate(
+        t_late,
+        sig_late,
+        enter_threshold=0.85,
+        enter_hold=5.0,
+        recovery_threshold=0.80,
+        recovery_hold=5.0,
+        verification_horizon=120.0,
+    )
+    assert gate_late["event_graze"] == 1
+    assert gate_late["event_abs"] == 0
+    assert gate_late["t_abs"] == 100.0
+    assert gate_late["n_grazes"] == 1
+    assert gate_late["graze_times"] == (90.0,)
+
+    # Late crossing remaining in hysteresis dead-zone stays right-censored
+    sig_dead = np.full_like(t_late, 0.50)
+    sig_dead[(t_late >= 90.0) & (t_late <= 96.0)] = 0.92
+    sig_dead[t_late > 96.0] = 0.82
+    gate_dead = hold_time_hysteresis_gate(
+        t_late, sig_dead, enter_threshold=0.85, enter_hold=5.0,
+        recovery_threshold=0.80, recovery_hold=5.0, verification_horizon=120.0,
+    )
+    assert gate_dead["event_abs"] == 0
+
+    # Early-stopped trace still continuously synchronized at t_max is absorption
+    sig_early_abs = np.full_like(t_late, 0.50)
+    sig_early_abs[t_late >= 90.0] = 0.92
+    gate_early_abs = hold_time_hysteresis_gate(
+        t_late, sig_early_abs, enter_threshold=0.85, enter_hold=5.0,
+        recovery_threshold=0.80, recovery_hold=5.0, verification_horizon=120.0,
+    )
+    assert gate_early_abs["event_abs"] == 1
+    assert gate_early_abs["t_abs"] == 90.0
+
+    # Crossing unrecovered across full verification_horizon is absorption even if tail dips later
+    t_long = np.linspace(0.0, 200.0, 2001)
+    sig_long = np.full_like(t_long, 0.50)
+    sig_long[(t_long >= 10.0) & (t_long < 195.0)] = 0.92
+    gate_long = hold_time_hysteresis_gate(
+        t_long, sig_long, enter_threshold=0.85, enter_hold=5.0,
+        recovery_threshold=0.80, recovery_hold=5.0, verification_horizon=120.0,
+    )
+    assert gate_long["event_abs"] == 1
+    assert gate_long["t_abs"] == 10.0
+
 
 def test_weibull_aging_recovery_km_and_scaling() -> None:
     rng = make_pcg64_rng(424242)

@@ -128,7 +128,7 @@ def hold_time_hysteresis_gate(
     t_abs = t_max
     event_abs = 0
 
-    for start_idx, _end_idx, t_cross in candidate_crossings:
+    for start_idx, end_idx, t_cross in candidate_crossings:
         # Inspect verification window [t_cross, min(t_max, t_cross + verification_horizon)]
         t_verify_end = min(t_max, t_cross + verification_horizon)
         end_verify_idx = int(np.searchsorted(tt, t_verify_end, side="right"))
@@ -149,13 +149,16 @@ def hold_time_hysteresis_gate(
 
         if recovered:
             graze_times.append(t_cross)
-        else:
-            # Verify that the trace remained observed long enough (either >= enter_hold
-            # at end of integration after stopping early, or spans a clean post-crossing window)
-            if t_max - t_cross >= enter_hold:
-                t_abs = t_cross
-                event_abs = 1
-                break
+        elif t_max - t_cross >= verification_horizon:
+            t_abs = t_cross
+            event_abs = 1
+            break
+        elif bool(in_rec[-1]):
+            graze_times.append(t_cross)
+        elif end_idx == n - 1 and bool(in_sync[-1]):
+            t_abs = t_cross
+            event_abs = 1
+            break
 
     total_firings = len(graze_times) + event_abs
     overtrigger = (len(graze_times) / total_firings) if total_firings > 0 else 0.0
