@@ -248,3 +248,22 @@ def test_cli_demo_and_benchmark(tmp_path: Path, capsys: pytest.CaptureFixture[st
     payload = json.loads(json_path.read_text(encoding="utf-8"))
     assert payload["n_sizes"] == [16, 32]
     assert "mean_field" in payload and "nonlocal_ring" in payload
+
+
+def test_survival_and_hazard_reject_invalid_inputs() -> None:
+    """Verify issue #10: NaN/Inf lifetimes and non-positive/non-finite bandwidths raise ValueError."""
+    for bad_tau in (
+        [10.0, float("nan"), 30.0, 40.0],
+        [10.0, float("inf"), 30.0, 40.0],
+        [10.0, float("-inf"), 30.0, 40.0],
+    ):
+        with pytest.raises(ValueError, match="finite"):
+            kaplan_meier_estimator(bad_tau, [1, 1, 1, 1])
+        with pytest.raises(ValueError, match="finite"):
+            fit_weibull_survival(bad_tau, [1, 1, 1, 1], n_boot=50, seed=0)
+
+    for bad_bw in (0.0, -5.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="bandwidth"):
+            instantaneous_hazard_rate([10.0, 20.0, 30.0, 40.0], [1, 1, 1, 1], bandwidth=bad_bw)
+        with pytest.raises(ValueError, match="bandwidth"):
+            instantaneous_hazard_rate([10.0, 20.0, 30.0, 40.0], [0, 0, 0, 0], bandwidth=bad_bw)

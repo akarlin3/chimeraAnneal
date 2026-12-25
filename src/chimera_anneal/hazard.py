@@ -50,6 +50,8 @@ def kaplan_meier_estimator(
     t_arr = np.asarray(tau, dtype=np.float64)
     if t_arr.ndim != 1 or len(t_arr) == 0:
         raise ValueError("tau must be a non-empty 1D array of positive lifetimes.")
+    if not np.all(np.isfinite(t_arr)):
+        raise ValueError("tau must contain only finite values.")
     if np.any(t_arr <= 0.0):
         t_arr = np.maximum(t_arr, 1e-9)
     ev_arr = (
@@ -175,14 +177,19 @@ def fit_weibull_survival(
     confidence bounds on ``shape_k`` and PCG64 bootstrap 95% CIs on
     ``scale_lambda`` (and fallback ``shape_k``).
     """
-    t_raw = np.maximum(np.asarray(tau, dtype=np.float64), 1e-9)
+    t_in = np.asarray(tau, dtype=np.float64)
+    if t_in.ndim != 1 or len(t_in) < 2:
+        raise ValueError("tau and event must be matching 1D arrays with length >= 2.")
     ev = (
-        np.ones(len(t_raw), dtype=np.int64)
+        np.ones(len(t_in), dtype=np.int64)
         if event is None
         else np.asarray(event, dtype=np.int64)
     )
-    if t_raw.ndim != 1 or ev.shape != t_raw.shape or len(t_raw) < 2:
+    if ev.shape != t_in.shape:
         raise ValueError("tau and event must be matching 1D arrays with length >= 2.")
+    if not np.all(np.isfinite(t_in)):
+        raise ValueError("tau must contain only finite values.")
+    t_raw = np.maximum(t_in, 1e-9)
 
     d_events = int(np.sum(ev == 1))
     if d_events == 0:
@@ -313,6 +320,11 @@ def instantaneous_hazard_rate(
     rule of thumb over uncensored event times) and pairs it with the parametric
     Weibull hazard ``(k / lam) * (t / lam)^(k - 1)``.
     """
+    if bandwidth is not None:
+        bw_check = float(bandwidth)
+        if not math.isfinite(bw_check) or bw_check <= 0.0:
+            raise ValueError("bandwidth must be finite and strictly positive.")
+
     km = kaplan_meier_estimator(tau, event=event)
     wf = fit_weibull_survival(tau, event=event, n_boot=0)
 
@@ -334,6 +346,8 @@ def instantaneous_hazard_rate(
         sd = float(np.std(km.times)) if len(km.times) > 1 else 0.25 * span
         bandwidth = max(0.12 * span, 1.06 * max(sd, 1e-3) * (len(km.times) ** (-0.2)))
     bw = float(bandwidth)
+    if not math.isfinite(bw) or bw <= 0.0:
+        raise ValueError("bandwidth must be finite and strictly positive.")
 
     eval_grid = (
         np.linspace(max(1e-6, t_min), t_max, n_grid)
