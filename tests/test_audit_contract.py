@@ -48,3 +48,25 @@ def test_cli_audit_and_demo_json(capsys) -> None:
     assert rc_demo == 0
     out_demo = json.loads(capsys.readouterr().out)
     assert set(out_demo.keys()) == REQUIRED_AUDIT_KEYS
+
+
+def test_audit_fails_closed_on_zero_ring_events(monkeypatch) -> None:
+    import chimera_anneal.audit as audit_mod
+
+    orig_fit = audit_mod.fit_weibull_survival
+
+    def _zero_event_ring_fit(taus, events, **kwargs):
+        if kwargs.get("seed") == 43:
+            return orig_fit(taus, [0] * len(taus), **kwargs)
+        return orig_fit(taus, events, **kwargs)
+
+    monkeypatch.setattr(audit_mod, "fit_weibull_survival", _zero_event_ring_fit)
+    rep = run_audit(seed=42, mf_trials=4, ring_trials=2)
+    assert rep.status == "WARN"
+    assert rep.metrics["ring_events"] == 0
+    assert rep.metrics["weibull_shape_k_ring"] is None
+    assert "ring collapse ensemble" in rep.verdict
+    parsed = json.loads(rep.to_json())
+    assert parsed["metrics"]["weibull_shape_k_ring"] is None
+    assert parsed["metrics"]["ring_events"] == 0
+

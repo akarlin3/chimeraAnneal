@@ -30,7 +30,9 @@ SuiteLiteral = Literal[
 StatusLiteral = Literal["PASS", "WARN", "HALT"]
 
 
-def _to_builtin(val: Any) -> float | int | str | bool:
+def _to_builtin(val: Any) -> float | int | str | bool | None:
+    if val is None:
+        return None
     if isinstance(val, (bool, np.bool_)):
         return bool(val)
     if isinstance(val, (int, np.integer)):
@@ -50,7 +52,7 @@ class AuditReport:
     stage_role: str
     status: StatusLiteral
     verdict: str
-    metrics: dict[str, float | int | str | bool]
+    metrics: dict[str, float | int | str | bool | None]
     thresholds: dict[str, float | int | str]
     seed: int
 
@@ -213,9 +215,10 @@ def run_audit(
         rg_taus.append(rdet.t_abs)
         rg_evs.append(rdet.event_abs)
     wf_rg = fit_weibull_survival(rg_taus, rg_evs, n_boot=80, seed=int(seed) + 1)
-    ring_k = float(wf_rg.shape_k) if np.isfinite(wf_rg.shape_k) else 1.0
+    ring_k = float(wf_rg.shape_k) if np.isfinite(wf_rg.shape_k) else None
+    ring_ok = (wf_rg.n_events >= 2) and (ring_k is not None)
 
-    aging_ok = (wf_mf.shape_k >= min_weibull_k) and np.isfinite(sc_mf.power_law_gamma)
+    aging_ok = (wf_mf.shape_k >= min_weibull_k) and np.isfinite(sc_mf.power_law_gamma) and ring_ok
     graze_ok = bool(graze_check["graze_gate_separated"]) and bif_ordered
 
     if aging_ok and graze_ok:
@@ -228,10 +231,18 @@ def run_audit(
         )
     elif graze_ok:
         status = "WARN"
-        verdict = (
-            f"HAZARD_BORDERLINE: Graze separation passed, but Weibull shape k = "
-            f"{wf_mf.shape_k:.2f} is below aging threshold {min_weibull_k:.2f}."
-        )
+        reasons: list[str] = []
+        if wf_mf.shape_k < min_weibull_k:
+            reasons.append(
+                f"mean-field Weibull shape k = {wf_mf.shape_k:.2f} is below aging threshold {min_weibull_k:.2f}"
+            )
+        if not np.isfinite(sc_mf.power_law_gamma):
+            reasons.append("mean-field finite-size scaling gamma is non-finite")
+        if not ring_ok:
+            reasons.append(
+                f"ring collapse ensemble had insufficient events ({wf_rg.n_events} < 2) or non-finite Weibull k"
+            )
+        verdict = f"HAZARD_BORDERLINE: Graze separation passed, but {'; '.join(reasons)}."
     else:
         status = "HALT"
         verdict = (
@@ -252,7 +263,8 @@ def run_audit(
             "n_transient_grazes_filtered": int(graze_check["n_transient_grazes"]),
             "mean_field_overtrigger_fraction": round(float(np.mean(mf_overtrig)), 6),
             "weibull_shape_k_mean_field": round(float(wf_mf.shape_k), 6),
-            "weibull_shape_k_ring": round(float(ring_k), 6),
+            "weibull_shape_k_ring": round(ring_k, 6) if ring_k is not None else None,
+            "ring_events": int(wf_rg.n_events),
             "mean_field_power_law_gamma": round(float(sc_mf.power_law_gamma), 6),
         },
         thresholds={
