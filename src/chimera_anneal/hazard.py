@@ -356,8 +356,14 @@ def instantaneous_hazard_rate(
     )
     u = (eval_grid[:, None] - km.times[None, :]) / bw
     kern = np.where(np.abs(u) <= 1.0, 0.75 * (1.0 - u * u) / bw, 0.0)
-    # Boundary reflection / renormalization inside observed support [0, t_max]
-    h_kern = kern @ km.hazard_increments
+    # Boundary renormalization inside observed support [0, t_max]
+    zc_hi = np.clip(eval_grid / bw, -1.0, 1.0)
+    zc_lo = np.clip((eval_grid - t_max) / bw, -1.0, 1.0)
+    cdf_hi = 0.5 + 0.75 * zc_hi - 0.25 * (zc_hi ** 3)
+    cdf_lo = 0.5 + 0.75 * zc_lo - 0.25 * (zc_lo ** 3)
+    support_mass = cdf_hi - cdf_lo
+    raw_h = kern @ km.hazard_increments
+    h_kern = np.where(support_mass > 1e-12, raw_h / np.maximum(support_mass, 1e-12), 0.0)
 
     k = wf.shape_k
     lam = wf.scale_lambda

@@ -267,3 +267,26 @@ def test_survival_and_hazard_reject_invalid_inputs() -> None:
             instantaneous_hazard_rate([10.0, 20.0, 30.0, 40.0], [1, 1, 1, 1], bandwidth=bad_bw)
         with pytest.raises(ValueError, match="bandwidth"):
             instantaneous_hazard_rate([10.0, 20.0, 30.0, 40.0], [0, 0, 0, 0], bandwidth=bad_bw)
+
+
+def test_instantaneous_hazard_boundary_renormalization() -> None:
+    """Verify issue #2: Epanechnikov kernel hazard renormalizes at [0, t_max] boundaries."""
+    rate = 0.01
+    t_censor = 150.0
+    n = 1000
+    probs = (np.arange(n, dtype=np.float64) + 0.5) / n
+    raw = -np.log(1.0 - probs) / rate
+    events = (raw <= t_censor).astype(np.int64)
+    obs = np.minimum(raw, t_censor)
+
+    haz = instantaneous_hazard_rate(obs, events)
+    hk = np.asarray(haz["kernel_hazard"], dtype=np.float64)
+    assert np.all(np.isfinite(hk))
+    assert abs(float(hk[0]) - rate) < 0.002
+    assert abs(float(hk[-1]) - rate) < 0.002
+    assert abs(float(np.median(hk)) - rate) < 0.0015
+
+    outside = instantaneous_hazard_rate(obs, events, grid=np.array([5000.0]))
+    assert np.all(np.isfinite(outside["kernel_hazard"]))
+    assert float(outside["kernel_hazard"][0]) == 0.0
+
