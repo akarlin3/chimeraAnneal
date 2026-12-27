@@ -435,9 +435,18 @@ def fit_finite_size_scaling(
         )
         raw_tau[n_val] = t_n
         raw_ev[n_val] = ev_n
+        if int(np.sum(ev_n == 1)) == 0:
+            raise ValueError(
+                f"System size N={n_val} has 0 uncensored events; "
+                "cannot estimate a finite characteristic lifetime."
+            )
         wf = fit_weibull_survival(t_n, ev_n, n_boot=0)
-        tau_c = wf.scale_lambda if math.isfinite(wf.scale_lambda) else float(np.median(t_n))
-        char_taus.append(float(tau_c))
+        if not math.isfinite(wf.scale_lambda) or wf.scale_lambda <= 0.0:
+            raise ValueError(
+                f"System size N={n_val} yielded non-finite or non-positive Weibull scale "
+                f"lambda={wf.scale_lambda!r}; cannot fit finite-size scaling."
+            )
+        char_taus.append(float(wf.scale_lambda))
         shapes.append(float(wf.shape_k))
 
     y = np.log(np.maximum(np.asarray(char_taus, dtype=np.float64), 1e-9))
@@ -473,11 +482,11 @@ def fit_finite_size_scaling(
             pick = rng.integers(0, len(t_n), size=len(t_n))
             tb = t_n[pick]
             eb = ev_n[pick]
-            if int(np.sum(eb == 1)) >= 2:
-                wfb = fit_weibull_survival(tb, eb, n_boot=0)
-                val = wfb.scale_lambda
-            else:
-                val = float(np.median(tb))
+            if int(np.sum(eb == 1)) < 2:
+                valid_draw = False
+                break
+            wfb = fit_weibull_survival(tb, eb, n_boot=0)
+            val = wfb.scale_lambda
             if not math.isfinite(val) or val <= 0.0:
                 valid_draw = False
                 break

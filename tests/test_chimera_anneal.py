@@ -290,3 +290,50 @@ def test_instantaneous_hazard_boundary_renormalization() -> None:
     assert np.all(np.isfinite(outside["kernel_hazard"]))
     assert float(outside["kernel_hazard"][0]) == 0.0
 
+
+def test_finite_size_scaling_rejects_fully_censored_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify issue #3: 0-event right-censored sizes raise ValueError and <2-event draws are skipped."""
+    from chimera_anneal import hazard as hazard_mod
+
+    n_sizes = [16, 32, 64]
+    lifetimes = {
+        16: np.full(10, 50.0),
+        32: np.full(10, 120.0),
+        64: np.full(10, 200.0),
+    }
+    events = {
+        16: np.ones(10, dtype=np.int64),
+        32: np.ones(10, dtype=np.int64),
+        64: np.zeros(10, dtype=np.int64),
+    }
+    with pytest.raises(ValueError, match="0 uncensored events"):
+        fit_finite_size_scaling(n_sizes, lifetimes, events, n_boot=50, seed=7)
+
+    # Size with only 2 uncensored events at t < t_max=200: any bootstrap draw with <2 events
+    # must be skipped rather than substituting median(tb) = t_max.
+    lifetimes_sparse = {
+        16: np.array([5.0, 6.0, 7.0, 8.0, 9.0, 10.0]),
+        32: np.array([40.0, 60.0, 200.0, 200.0, 200.0, 200.0]),
+    }
+    events_sparse = {
+        16: np.array([1, 1, 1, 1, 1, 1], dtype=np.int64),
+        32: np.array([1, 1, 0, 0, 0, 0], dtype=np.int64),
+    }
+    fit_sparse = fit_finite_size_scaling([16, 32], lifetimes_sparse, events_sparse, n_boot=80, seed=7)
+    assert math.isfinite(fit_sparse.power_law_gamma)
+    assert math.isfinite(fit_sparse.exponential_kappa)
+    assert fit_sparse.characteristic_tau[1] > 200.0
+    assert fit_sparse.power_law_gamma_ci95[0] > 0.0
+
+    # Non-finite Weibull scale from fit_weibull_survival must also raise ValueError
+    real_fit = hazard_mod.fit_weibull_survival
+
+    def _inf_scale(*args, **kwargs):  # type: ignore[no-untyped-def]
+        res = real_fit(*args, **kwargs)
+        return type(res)(**{**res.__dict__, "scale_lambda": float("inf")})
+
+    monkeypatch.setattr(hazard_mod, "fit_weibull_survival", _inf_scale)
+    with pytest.raises(ValueError, match="non-finite"):
+        fit_finite_size_scaling([16, 32], lifetimes_sparse, events_sparse, n_boot=0)
+
+

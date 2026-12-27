@@ -60,7 +60,12 @@ def _run_meanfield_ensemble(
         taus_graze[n_val] = t_g
         overtrigger_by_n[n_val] = float(np.mean(ot))
 
-    scaling = fit_finite_size_scaling(n_sizes, taus_abs, evs_abs, n_boot=250, seed=base_seed)
+    try:
+        scaling: object | None = fit_finite_size_scaling(
+            n_sizes, taus_abs, evs_abs, n_boot=250, seed=base_seed
+        )
+    except ValueError:
+        scaling = None
     return {
         "taus_abs": taus_abs,
         "evs_abs": evs_abs,
@@ -113,7 +118,12 @@ def _run_ring_ensemble(
         taus_abs[n_val] = t_a
         evs_abs[n_val] = e_a
 
-    scaling = fit_finite_size_scaling(n_sizes, taus_abs, evs_abs, n_boot=250, seed=base_seed + 1)
+    try:
+        scaling: object | None = fit_finite_size_scaling(
+            n_sizes, taus_abs, evs_abs, n_boot=250, seed=base_seed + 1
+        )
+    except ValueError:
+        scaling = None
     return {
         "taus_abs": taus_abs,
         "evs_abs": evs_abs,
@@ -185,16 +195,22 @@ def _cmd_demo(args: argparse.Namespace) -> int:
         )
 
     print("-" * 82)
-    print(
-        f"Mean-Field Scaling : gamma = {mf_sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
-        f"95% CI [{mf_sc.power_law_gamma_ci95[0]:+.3f}, {mf_sc.power_law_gamma_ci95[1]:+.3f}] "  # type: ignore[attr-defined]
-        f"({mf_sc.preferred_scaling})"  # type: ignore[attr-defined]
-    )
-    print(
-        f"Nonlocal-Ring Near-Boundary Scaling : gamma = {rg_sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
-        f"95% CI [{rg_sc.power_law_gamma_ci95[0]:+.3f}, {rg_sc.power_law_gamma_ci95[1]:+.3f}] | "  # type: ignore[attr-defined]
-        f"kappa = {rg_sc.exponential_kappa:+.4f}"  # type: ignore[attr-defined]
-    )
+    if mf_sc is None:
+        print("Mean-Field Scaling : unavailable (insufficient uncensored events)")
+    else:
+        print(
+            f"Mean-Field Scaling : gamma = {mf_sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
+            f"95% CI [{mf_sc.power_law_gamma_ci95[0]:+.3f}, {mf_sc.power_law_gamma_ci95[1]:+.3f}] "  # type: ignore[attr-defined]
+            f"({mf_sc.preferred_scaling})"  # type: ignore[attr-defined]
+        )
+    if rg_sc is None:
+        print("Nonlocal-Ring Near-Boundary Scaling : unavailable (insufficient uncensored events)")
+    else:
+        print(
+            f"Nonlocal-Ring Near-Boundary Scaling : gamma = {rg_sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
+            f"95% CI [{rg_sc.power_law_gamma_ci95[0]:+.3f}, {rg_sc.power_law_gamma_ci95[1]:+.3f}] | "  # type: ignore[attr-defined]
+            f"kappa = {rg_sc.exponential_kappa:+.4f}"  # type: ignore[attr-defined]
+        )
     print("=" * 82)
     return 0
 
@@ -228,34 +244,54 @@ def _cmd_benchmark(args: argparse.Namespace) -> int:
     if args.substrate in ("both", "mean-field"):
         mf = _run_meanfield_ensemble(n_sizes, trials, base_seed=seed, t_max=t_max)
         sc = mf["scaling"]
-        print(
-            f"[Mean-Field] tau(N)={[round(x, 2) for x in sc.characteristic_tau]} | "  # type: ignore[attr-defined]
-            f"k(N)={[round(x, 2) for x in sc.weibull_shapes]} | "  # type: ignore[attr-defined]
-            f"gamma={sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
-            f"[{sc.power_law_gamma_ci95[0]:+.3f}, {sc.power_law_gamma_ci95[1]:+.3f}]"  # type: ignore[attr-defined]
-        )
-        report["mean_field"] = {
-            "characteristic_tau": list(sc.characteristic_tau),  # type: ignore[attr-defined]
-            "weibull_shapes": list(sc.weibull_shapes),  # type: ignore[attr-defined]
-            "gamma": sc.power_law_gamma,  # type: ignore[attr-defined]
-            "gamma_ci95": list(sc.power_law_gamma_ci95),  # type: ignore[attr-defined]
-        }
+        if sc is None:
+            print("[Mean-Field] scaling unavailable (insufficient uncensored events)")
+            report["mean_field"] = {
+                "status": "insufficient_events",
+                "characteristic_tau": None,
+                "weibull_shapes": None,
+                "gamma": None,
+                "gamma_ci95": None,
+            }
+        else:
+            print(
+                f"[Mean-Field] tau(N)={[round(x, 2) for x in sc.characteristic_tau]} | "  # type: ignore[attr-defined]
+                f"k(N)={[round(x, 2) for x in sc.weibull_shapes]} | "  # type: ignore[attr-defined]
+                f"gamma={sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
+                f"[{sc.power_law_gamma_ci95[0]:+.3f}, {sc.power_law_gamma_ci95[1]:+.3f}]"  # type: ignore[attr-defined]
+            )
+            report["mean_field"] = {
+                "characteristic_tau": list(sc.characteristic_tau),  # type: ignore[attr-defined]
+                "weibull_shapes": list(sc.weibull_shapes),  # type: ignore[attr-defined]
+                "gamma": sc.power_law_gamma,  # type: ignore[attr-defined]
+                "gamma_ci95": list(sc.power_law_gamma_ci95),  # type: ignore[attr-defined]
+            }
 
     if args.substrate in ("both", "ring"):
         rg = _run_ring_ensemble(n_sizes, trials, base_seed=seed, t_max=t_max, beta=float(args.ring_beta))
         sc = rg["scaling"]
-        print(
-            f"[Nonlocal-Ring] tau(N)={[round(x, 2) for x in sc.characteristic_tau]} | "  # type: ignore[attr-defined]
-            f"k(N)={[round(x, 2) for x in sc.weibull_shapes]} | "  # type: ignore[attr-defined]
-            f"gamma={sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
-            f"[{sc.power_law_gamma_ci95[0]:+.3f}, {sc.power_law_gamma_ci95[1]:+.3f}]"  # type: ignore[attr-defined]
-        )
-        report["nonlocal_ring"] = {
-            "characteristic_tau": list(sc.characteristic_tau),  # type: ignore[attr-defined]
-            "weibull_shapes": list(sc.weibull_shapes),  # type: ignore[attr-defined]
-            "gamma": sc.power_law_gamma,  # type: ignore[attr-defined]
-            "gamma_ci95": list(sc.power_law_gamma_ci95),  # type: ignore[attr-defined]
-        }
+        if sc is None:
+            print("[Nonlocal-Ring] scaling unavailable (insufficient uncensored events)")
+            report["nonlocal_ring"] = {
+                "status": "insufficient_events",
+                "characteristic_tau": None,
+                "weibull_shapes": None,
+                "gamma": None,
+                "gamma_ci95": None,
+            }
+        else:
+            print(
+                f"[Nonlocal-Ring] tau(N)={[round(x, 2) for x in sc.characteristic_tau]} | "  # type: ignore[attr-defined]
+                f"k(N)={[round(x, 2) for x in sc.weibull_shapes]} | "  # type: ignore[attr-defined]
+                f"gamma={sc.power_law_gamma:+.3f} "  # type: ignore[attr-defined]
+                f"[{sc.power_law_gamma_ci95[0]:+.3f}, {sc.power_law_gamma_ci95[1]:+.3f}]"  # type: ignore[attr-defined]
+            )
+            report["nonlocal_ring"] = {
+                "characteristic_tau": list(sc.characteristic_tau),  # type: ignore[attr-defined]
+                "weibull_shapes": list(sc.weibull_shapes),  # type: ignore[attr-defined]
+                "gamma": sc.power_law_gamma,  # type: ignore[attr-defined]
+                "gamma_ci95": list(sc.power_law_gamma_ci95),  # type: ignore[attr-defined]
+            }
 
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
