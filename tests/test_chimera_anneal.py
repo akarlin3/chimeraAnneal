@@ -337,3 +337,48 @@ def test_finite_size_scaling_rejects_fully_censored_size(monkeypatch: pytest.Mon
         fit_finite_size_scaling([16, 32], lifetimes_sparse, events_sparse, n_boot=0)
 
 
+def test_cli_demo_reports_ring_graze_and_overtrigger(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Verify issue #5: NonlocalRing demo rows use real tau_graze and overtrigger_fraction."""
+    from chimera_anneal import cli as cli_mod
+
+    ring_res = cli_mod._run_ring_ensemble([32], trials=2, base_seed=20260609, t_max=40.0, beta=0.135)
+    assert "taus_graze" in ring_res and "overtrigger_by_n" in ring_res
+    assert len(ring_res["taus_graze"][32]) == 2  # type: ignore[index]
+    assert 0.0 <= ring_res["overtrigger_by_n"][32] <= 1.0  # type: ignore[index]
+
+    def _fake_mf(n_sizes, trials, *, base_seed, t_max, A=0.5, beta=0.05):  # type: ignore[no-untyped-def]
+        return {
+            "taus_abs": {n: [50.0, 60.0] for n in n_sizes},
+            "evs_abs": {n: [1, 1] for n in n_sizes},
+            "taus_graze": {n: [12.0, 14.0] for n in n_sizes},
+            "overtrigger_by_n": {n: 0.25 for n in n_sizes},
+            "scaling": None,
+        }
+
+    def _fake_ring(n_sizes, trials, *, base_seed, t_max, beta=0.132, coupling_radius=0.15):  # type: ignore[no-untyped-def]
+        return {
+            "taus_abs": {n: [100.0, 110.0] for n in n_sizes},
+            "evs_abs": {n: [1, 1] for n in n_sizes},
+            "taus_graze": {n: [15.5, 19.5] for n in n_sizes},
+            "overtrigger_by_n": {n: 0.375 for n in n_sizes},
+            "scaling": None,
+        }
+
+    monkeypatch.setattr(cli_mod, "ReducedTwoPopFlow", type("_F", (), {
+        "locate_saddle_node": staticmethod(lambda beta: {"A_SN": 0.1}),
+        "locate_hopf": staticmethod(lambda beta: 0.2),
+        "locate_homoclinic": staticmethod(lambda beta, t_max=3000.0, tol=2e-3: 0.3),
+    }))
+    monkeypatch.setattr(cli_mod, "_run_meanfield_ensemble", _fake_mf)
+    monkeypatch.setattr(cli_mod, "_run_ring_ensemble", _fake_ring)
+
+    assert cli_main(["demo", "--trials", "2", "--seed", "20260609"]) == 0
+    ring_lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("NonlocalRing")]
+    assert len(ring_lines) == 3
+    for ln in ring_lines:
+        cols = ln.split()
+        assert cols[3] == "17.5"
+        assert cols[3] != cols[4]
+        assert cols[-1] == "37.5%"

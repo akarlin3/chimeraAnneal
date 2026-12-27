@@ -86,6 +86,8 @@ def _run_ring_ensemble(
 ) -> dict[str, object]:
     taus_abs: dict[int, list[float]] = {}
     evs_abs: dict[int, list[int]] = {}
+    taus_graze: dict[int, list[float]] = {}
+    overtrigger_by_n: dict[int, float] = {}
     for n_val in n_sizes:
         ring = NonlocalRingSubstrate(
             n_oscillators=n_val,
@@ -95,6 +97,8 @@ def _run_ring_ensemble(
         )
         t_a: list[float] = []
         e_a: list[int] = []
+        t_g: list[float] = []
+        ot: list[float] = []
         for k in range(trials):
             seed = base_seed + 2000 * n_val + k
             traj = ring.integrate(
@@ -115,8 +119,12 @@ def _run_ring_ensemble(
             )
             t_a.append(det.t_abs)
             e_a.append(det.event_abs)
+            t_g.append(det.t_graze)
+            ot.append(det.overtrigger_fraction)
         taus_abs[n_val] = t_a
         evs_abs[n_val] = e_a
+        taus_graze[n_val] = t_g
+        overtrigger_by_n[n_val] = float(np.mean(ot))
 
     try:
         scaling: object | None = fit_finite_size_scaling(
@@ -127,6 +135,8 @@ def _run_ring_ensemble(
     return {
         "taus_abs": taus_abs,
         "evs_abs": evs_abs,
+        "taus_graze": taus_graze,
+        "overtrigger_by_n": overtrigger_by_n,
         "scaling": scaling,
     }
 
@@ -185,13 +195,16 @@ def _cmd_demo(args: argparse.Namespace) -> int:
 
     rg_taus_abs: dict[int, list[float]] = rg["taus_abs"]  # type: ignore[assignment]
     rg_evs_abs: dict[int, list[int]] = rg["evs_abs"]  # type: ignore[assignment]
+    rg_taus_grz: dict[int, list[float]] = rg["taus_graze"]  # type: ignore[assignment]
+    rg_ot: dict[int, float] = rg["overtrigger_by_n"]  # type: ignore[assignment]
     for n_val in ring_sizes:
         wf = fit_weibull_survival(rg_taus_abs[n_val], rg_evs_abs[n_val], n_boot=100, seed=seed)
+        med_g = float(np.median(rg_taus_grz[n_val]))
         ci_s = f"{wf.shape_k:.2f} [{wf.shape_ci95[0]:.2f},{wf.shape_ci95[1]:.2f}]"
         ev_s = f"{wf.n_events}/{wf.n_total}"
         print(
-            f"{'NonlocalRing':<16} {n_val:>5d} {ev_s:>8} {wf.scale_lambda:>10.1f} "
-            f"{wf.scale_lambda:>10.1f} {ci_s:>22} {'0.0%':>8}"
+            f"{'NonlocalRing':<16} {n_val:>5d} {ev_s:>8} {med_g:>10.1f} "
+            f"{wf.scale_lambda:>10.1f} {ci_s:>22} {100.0 * rg_ot[n_val]:>7.1f}%"
         )
 
     print("-" * 82)
