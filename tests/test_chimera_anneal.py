@@ -382,3 +382,32 @@ def test_cli_demo_reports_ring_graze_and_overtrigger(
         assert cols[3] == "17.5"
         assert cols[3] != cols[4]
         assert cols[-1] == "37.5%"
+
+
+def test_reduced_twopop_flow_small_beta_and_branch_selection() -> None:
+    """Verify issue #6: composite psi grid resolves O(beta^3) spiral and branch matches det(J)."""
+    sn_01 = ReducedTwoPopFlow.locate_saddle_node(0.01)
+    assert 0.015 < sn_01["A_SN"] < 0.025
+    hopf_01 = ReducedTwoPopFlow.locate_hopf(0.01)
+    assert 0.25 < hopf_01 < 0.285
+
+    flow_05 = ReducedTwoPopFlow(A=0.80, beta=0.05)
+    fp_stable_05 = ReducedTwoPopFlow.get_stationary_chimera(0.80, 0.05, branch="stable")
+    fp_saddle_05 = ReducedTwoPopFlow.get_stationary_chimera(0.80, 0.05, branch="saddle")
+    assert fp_stable_05 is not None and float(fp_stable_05["det"]) > 0.0
+    assert fp_saddle_05 is not None and float(fp_saddle_05["det"]) < 0.0
+    assert float(np.linalg.norm(flow_05.rhs_2d((float(fp_stable_05["r"]), float(fp_stable_05["psi"]))))) < 1e-10
+    assert float(np.linalg.norm(flow_05.rhs_2d((float(fp_saddle_05["r"]), float(fp_saddle_05["psi"]))))) < 1e-10
+
+    # At beta=0.15, A=0.80 lies past the saddle-node fold; only the spiral exists
+    assert ReducedTwoPopFlow.get_stationary_chimera(0.80, 0.15, branch="saddle") is None
+    fp_spiral_15 = ReducedTwoPopFlow.get_stationary_chimera(0.80, 0.15, branch="stable")
+    assert fp_spiral_15 is not None and float(fp_spiral_15["det"]) > 0.0
+
+    # At beta=0.15, A=0.74, the saddle lies past -1.45 and must still be found
+    fp_saddle_15 = ReducedTwoPopFlow.get_stationary_chimera(0.74, 0.15, branch="saddle")
+    assert fp_saddle_15 is not None and float(fp_saddle_15["det"]) < 0.0
+
+    with pytest.raises(ValueError, match="branch"):
+        ReducedTwoPopFlow.get_stationary_chimera(0.50, 0.05, branch="invalid")  # type: ignore[arg-type]
+
