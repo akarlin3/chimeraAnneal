@@ -797,22 +797,54 @@ class ReducedTwoPopFlow:
         beta: float, n_grid: int = 40001
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Parametric stationary-chimera curve ``(psi, r, A)`` (Eqs. 13-14 of Abrams 2008)."""
-        psi_grid = np.linspace(-1.45, 1.45, n_grid)
         b = float(beta)
+        if 0.0 < b < 0.25 * math.pi:
+            n_total = max(int(n_grid), 2000)
+            n_log = n_total // 2
+            n_lin = n_total - n_log
+            hi = -2.0 * b
+            lo = -0.5 * math.pi
+            max_delta = min(0.1, 0.999 * (hi - lo))
+            min_delta = max(1e-15, min(1e-12, b * b * b))
+            psi_log = hi - np.geomspace(min_delta, max_delta, n_log)
+            psi_lin = np.linspace(lo, hi, n_lin, endpoint=False)
+            psi_grid = np.unique(np.concatenate([psi_lin, psi_log]))
+        else:
+            psi_grid = np.linspace(-1.45, 1.45, n_grid)
+
         num = np.sin(2.0 * b + psi_grid)
         den = np.sin(2.0 * b - psi_grid) + 2.0 * np.sin(psi_grid)
-        valid = np.abs(den) > 1e-12
+        valid = np.abs(den) > 1e-15
         rad = np.zeros_like(psi_grid)
         rad[valid] = num[valid] / den[valid]
         valid &= (rad > 0.0) & (rad < 1.0)
         r = np.sqrt(np.clip(rad, 0.0, None))
         d_a = np.sin(b + psi_grid) - r * math.sin(b)
-        valid &= np.abs(d_a) > 1e-12
+        valid &= np.abs(d_a) > 1e-15
         psi_v = psi_grid[valid]
         r_v = r[valid]
         a_v = (np.sin(b + psi_v) + r_v * math.sin(b)) / (np.sin(b + psi_v) - r_v * math.sin(b))
         keep = (a_v > 0.0) & (a_v < 1.0)
         return psi_v[keep], r_v[keep], a_v[keep]
+
+    @staticmethod
+    def _eval_family_at_psi(beta: float, psi: float) -> tuple[float, float] | None:
+        """Evaluate ``(r, A)`` at a single phase difference ``psi``."""
+        num = math.sin(2.0 * beta + psi)
+        den = math.sin(2.0 * beta - psi) + 2.0 * math.sin(psi)
+        if abs(den) <= 1e-15:
+            return None
+        rad = num / den
+        if not (0.0 < rad < 1.0):
+            return None
+        r = math.sqrt(rad)
+        d_a = math.sin(beta + psi) - r * math.sin(beta)
+        if abs(d_a) <= 1e-15:
+            return None
+        a_val = (math.sin(beta + psi) + r * math.sin(beta)) / d_a
+        if not (0.0 < a_val < 1.0):
+            return None
+        return r, a_val
 
     @classmethod
     def locate_saddle_node(cls, beta: float) -> dict[str, float]:
@@ -828,40 +860,76 @@ class ReducedTwoPopFlow:
         cls, A: float, beta: float, branch: Literal["stable", "saddle"] = "stable"
     ) -> dict[str, float | bool] | None:
         """Solve for the stationary chimera fixed point and its 2D Jacobian stability."""
-        psi_v, r_v, a_v = cls.fixed_point_family(beta, n_grid=80001)
-        crossings: list[float] = []
-        for i in range(len(a_v) - 1):
-            if (a_v[i] - A) * (a_v[i + 1] - A) <= 0.0 and a_v[i] != a_v[i + 1]:
-                frac = (A - a_v[i]) / (a_v[i + 1] - a_v[i])
-                crossings.append(float(r_v[i] + frac * (r_v[i + 1] - r_v[i])))
-        if not crossings:
-            return None
-        rs = sorted(set(round(x, 9) for x in crossings))
-        r_star = rs[-1] if branch == "saddle" else rs[0]
+        if branch not in ("stable", "saddle"):
+            raise ValueError(f"branch must be 'stable' or 'saddle'; got {branch!r}")
 
-        flow = cls(A=A, beta=beta)
         b = float(beta)
-        s = max(-1.0, min(1.0, r_star * math.sin(b) * (A + 1.0) / (A - 1.0)))
-        psi_candidates = (math.asin(s) - b, math.pi - math.asin(s) - b, -math.pi - math.asin(s) - b)
-        psi_star = min(psi_candidates, key=lambda ps: float(np.linalg.norm(flow.rhs_2d((r_star, ps)))))
+        a_target = float(A)
+        psi_v, r_v, a_v = cls.fixed_point_family(b, n_grid=80001)
+        raw_roots: list[tuple[float, float]] = []
+        for i in range(len(a_v) - 1):
+            p0, p1 = float(psi_v[i]), float(psi_v[i + 1])
+            a0, a1 = float(a_v[i]), float(a_v[i + 1])
+            if (a0 - a_target) * (a1 - a_target) > 0.0 or a0 == a1:
+                continue
+            if abs(p1 - p0) > 0.2 or abs(a1 - a0) > 0.5:
+                continue
 
-        h = 1e-6
-        j_mat = np.zeros((2, 2), dtype=np.float64)
-        for col in range(2):
-            sp = np.array([r_star, psi_star], dtype=np.float64)
-            sm = np.array([r_star, psi_star], dtype=np.float64)
-            sp[col] += h
-            sm[col] -= h
-            j_mat[:, col] = (flow.rhs_2d(sp) - flow.rhs_2d(sm)) / (2.0 * h)
-        det = float(np.linalg.det(j_mat))
-        tr = float(np.trace(j_mat))
-        return {
-            "r": r_star,
-            "psi": float(psi_star),
-            "det": det,
-            "trace": tr,
-            "linearly_stable": bool(det > 0.0 and tr < 0.0),
-        }
+            def _residual(psi: float) -> float:
+                ev = cls._eval_family_at_psi(b, psi)
+                return float("nan") if ev is None else (ev[1] - a_target)
+
+            if a0 == a_target:
+                psi_star, r_star = p0, float(r_v[i])
+            elif a1 == a_target:
+                psi_star, r_star = p1, float(r_v[i + 1])
+            else:
+                try:
+                    psi_star = float(brentq(_residual, p0, p1, xtol=1e-13, rtol=1e-13))
+                except ValueError:
+                    continue
+                ev_star = cls._eval_family_at_psi(b, psi_star)
+                if ev_star is None:
+                    continue
+                r_star = ev_star[0]
+            if not any(abs(r_star - rr) < 1e-7 and abs(psi_star - pp) < 1e-7 for rr, pp in raw_roots):
+                raw_roots.append((r_star, psi_star))
+
+        if not raw_roots:
+            return None
+
+        flow = cls(A=a_target, beta=b)
+        branch_candidates: list[dict[str, float | bool]] = []
+        for r_star, psi_star in raw_roots:
+            h_r = min(1e-6, 0.25 * max(r_star, 1e-12))
+            h_p = 1e-7
+            j_mat = np.zeros((2, 2), dtype=np.float64)
+            steps = (h_r, h_p)
+            for col in range(2):
+                h_col = steps[col]
+                sp = np.array([r_star, psi_star], dtype=np.float64)
+                sm = np.array([r_star, psi_star], dtype=np.float64)
+                sp[col] += h_col
+                sm[col] -= h_col
+                j_mat[:, col] = (flow.rhs_2d(sp) - flow.rhs_2d(sm)) / (2.0 * h_col)
+            det = float(np.linalg.det(j_mat))
+            tr = float(np.trace(j_mat))
+            if (branch == "stable" and det > 0.0) or (branch == "saddle" and det < 0.0):
+                branch_candidates.append(
+                    {
+                        "r": r_star,
+                        "psi": psi_star,
+                        "det": det,
+                        "trace": tr,
+                        "linearly_stable": bool(det > 0.0 and tr < 0.0),
+                    }
+                )
+
+        if not branch_candidates:
+            return None
+        if branch == "saddle":
+            return max(branch_candidates, key=lambda item: float(item["r"]))
+        return min(branch_candidates, key=lambda item: float(item["r"]))
 
     @classmethod
     def locate_hopf(cls, beta: float) -> float:
