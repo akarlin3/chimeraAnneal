@@ -216,6 +216,8 @@ def detect_chimera_collapse(
         t_end = float(gate["t_abs"]) if int(gate["event_abs"]) == 1 else float(tt[-1])
         mask = (tt >= burn_in) & (tt < t_end)
         if not np.any(mask):
+            mask = tt < t_end
+        if not np.any(mask):
             mask = np.ones_like(tt, dtype=bool)
         coherence = float(np.mean(np.abs(r1[mask] - r2[mask])))
         mean_g0 = float(np.mean(g0_arr[mask]))
@@ -236,6 +238,8 @@ def detect_chimera_collapse(
         )
         t_end = float(gate["t_abs"]) if int(gate["event_abs"]) == 1 else float(tt[-1])
         mask = (tt >= burn_in) & (tt < t_end)
+        if not np.any(mask):
+            mask = tt < t_end
         if not np.any(mask):
             mask = np.ones_like(tt, dtype=bool)
         coherence = float(np.mean(rs[mask]))
@@ -262,6 +266,8 @@ def detect_chimera_collapse(
             t_end = float(gate["t_abs"]) if int(gate["event_abs"]) == 1 else float(tt[-1])
             mask = (tt >= burn_in) & (tt < t_end)
             if not np.any(mask):
+                mask = tt < t_end
+            if not np.any(mask):
                 mask = np.ones_like(tt, dtype=bool)
             coherence = float(np.mean(np.abs(r1[mask] - r2[mask])))
             mean_g0 = float(np.mean(g0[mask])) if g0 is not None else float("nan")
@@ -280,6 +286,8 @@ def detect_chimera_collapse(
             )
             t_end = float(gate["t_abs"]) if int(gate["event_abs"]) == 1 else float(tt[-1])
             mask = (tt >= burn_in) & (tt < t_end)
+            if not np.any(mask):
+                mask = tt < t_end
             if not np.any(mask):
                 mask = np.ones_like(tt, dtype=bool)
             coherence = float(np.mean(rs[mask]))
