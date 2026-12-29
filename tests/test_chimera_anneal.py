@@ -179,6 +179,43 @@ def test_graze_vs_absorption_separation() -> None:
     assert gate_long["event_abs"] == 1
     assert gate_long["t_abs"] == 10.0
 
+    # Early collapse (0 < t_abs <= burn_in) must use pre-collapse tt < t_end samples
+    t_early = np.linspace(0.0, 20.0, 11)
+    r1_early = np.ones_like(t_early)
+    r2_early = np.array([0.5, 0.5, 0.5, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95, 0.95])
+    g0_early = np.array([0.4, 0.4, 0.4, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99, 0.99])
+    det_early = detect_chimera_collapse(
+        t=t_early, R1=r1_early, R2=r2_early, g0=g0_early, hold_time=4.0, burn_in=10.0
+    )
+    assert det_early.event_abs == 1
+    assert det_early.t_abs == 6.0
+    assert det_early.mean_chimera_coherence == pytest.approx(0.50)
+    assert det_early.mean_curvature_g0 == pytest.approx(0.40)
+
+    # Ring early collapse uses pre-collapse tt < t_end samples
+    rs_early = np.array([0.25, 0.25, 0.25, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01])
+    det_ring_early = detect_chimera_collapse(
+        t=t_early, rho_std=rs_early, g0=g0_early, hold_time=4.0, burn_in=10.0
+    )
+    assert det_ring_early.event_abs == 1
+    assert det_ring_early.t_abs == 6.0
+    assert det_ring_early.mean_chimera_coherence == pytest.approx(0.25)
+    assert det_ring_early.mean_curvature_g0 == pytest.approx(0.40)
+
+    # Immediate collapse at t_abs == t[0] still falls back cleanly without NaN
+    det_imm = detect_chimera_collapse(
+        t=t_early,
+        R1=r1_early,
+        R2=np.full_like(t_early, 0.95),
+        g0=np.full_like(t_early, 0.99),
+        hold_time=4.0,
+        burn_in=10.0,
+    )
+    assert det_imm.event_abs == 1
+    assert det_imm.t_abs == 0.0
+    assert math.isfinite(det_imm.mean_chimera_coherence)
+    assert math.isfinite(det_imm.mean_curvature_g0)
+
 
 def test_weibull_aging_recovery_km_and_scaling() -> None:
     rng = make_pcg64_rng(424242)
