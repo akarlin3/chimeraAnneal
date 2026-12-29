@@ -448,3 +448,39 @@ def test_reduced_twopop_flow_small_beta_and_branch_selection() -> None:
     with pytest.raises(ValueError, match="branch"):
         ReducedTwoPopFlow.get_stationary_chimera(0.50, 0.05, branch="invalid")  # type: ignore[arg-type]
 
+
+def test_finite_size_scaling_nan_ci_and_size_validation() -> None:
+    """Verify issue #9: n_boot < 10 emits NaN CIs and duplicate/non-positive n_sizes raise ValueError."""
+    rng = make_pcg64_rng(12345)
+    by_n = {
+        32: 50.0 * rng.weibull(2.0, size=40),
+        64: 55.0 * rng.weibull(2.0, size=40),
+    }
+    fit_noboot = fit_finite_size_scaling([32, 64], by_n, n_boot=0, seed=1)
+    assert math.isnan(fit_noboot.power_law_gamma_ci95[0])
+    assert math.isnan(fit_noboot.power_law_gamma_ci95[1])
+    assert math.isnan(fit_noboot.exponential_kappa_ci95[0])
+    assert math.isnan(fit_noboot.exponential_kappa_ci95[1])
+    # When 0.08 <= |gamma_hat| < 0.15 and CI is NaN, must NOT claim plateau via NaN check
+    if 0.08 <= abs(fit_noboot.power_law_gamma) < 0.15:
+        assert fit_noboot.preferred_scaling != "size-invariant plateau"
+
+    # Controlled gamma_hat in [0.08, 0.15) with n_boot=0 must not classify as plateau
+    by_n_mild = {
+        16: np.full(10, 10.0),
+        32: np.full(10, 10.0 * (2.0 ** 0.12)),
+    }
+    fit_mild = fit_finite_size_scaling([16, 32], by_n_mild, n_boot=0, seed=1)
+    assert 0.11 < fit_mild.power_law_gamma < 0.13
+    assert math.isnan(fit_mild.power_law_gamma_ci95[0])
+    assert fit_mild.preferred_scaling == "power-law"
+
+    with pytest.raises(ValueError, match="without duplicates"):
+        fit_finite_size_scaling([32, 32], by_n, n_boot=10)
+    with pytest.raises(ValueError, match="without duplicates"):
+        fit_finite_size_scaling([32, 32, 64], by_n, n_boot=10)
+    with pytest.raises(ValueError, match="positive"):
+        fit_finite_size_scaling([0, 32], {0: by_n[32], 32: by_n[32]}, n_boot=10)
+    with pytest.raises(ValueError, match="positive"):
+        fit_finite_size_scaling([-16, 32], {-16: by_n[32], 32: by_n[32]}, n_boot=10)
+

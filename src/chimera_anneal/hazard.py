@@ -415,8 +415,12 @@ def fit_finite_size_scaling(
     scaling laws across system sizes ``N`` with deterministic PCG64 bootstrap 95% CIs.
     """
     sizes = [int(n) for n in n_sizes]
-    if len(sizes) < 2:
-        raise ValueError("At least 2 distinct system sizes N are required for scaling fits.")
+    if any(n <= 0 for n in sizes):
+        raise ValueError(f"All system sizes N must be positive; got {sizes}.")
+    if len(sizes) < 2 or len(set(sizes)) != len(sizes):
+        raise ValueError(
+            f"At least 2 distinct system sizes N without duplicates are required for scaling fits; got {sizes}."
+        )
 
     n_arr = np.asarray(sizes, dtype=np.float64)
     log_n = np.log(n_arr)
@@ -510,10 +514,15 @@ def fit_finite_size_scaling(
             float(np.percentile(boot_kappas, q_hi)),
         )
     else:
-        gamma_ci = (float(gamma_hat), float(gamma_hat))
-        kappa_ci = (float(kappa_hat), float(kappa_hat))
+        gamma_ci = (float("nan"), float("nan"))
+        kappa_ci = (float("nan"), float("nan"))
 
-    if abs(gamma_hat) < 0.15 and (gamma_ci[0] <= 0.0 <= gamma_ci[1] or abs(gamma_hat) < 0.08):
+    gamma_ci_includes_zero = (
+        math.isfinite(gamma_ci[0])
+        and math.isfinite(gamma_ci[1])
+        and gamma_ci[0] <= 0.0 <= gamma_ci[1]
+    )
+    if abs(gamma_hat) < 0.15 and (gamma_ci_includes_zero or abs(gamma_hat) < 0.08):
         preferred = "size-invariant plateau"
     elif delta_aic < -2.0:
         preferred = "exponential"
