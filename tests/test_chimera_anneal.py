@@ -216,6 +216,38 @@ def test_graze_vs_absorption_separation() -> None:
     assert math.isfinite(det_imm.mean_chimera_coherence)
     assert math.isfinite(det_imm.mean_curvature_g0)
 
+    # Python list/sequence g0 works in both mean-field and ring branches; mismatched shape raises ValueError
+    det_list_mf = detect_chimera_collapse(
+        t=t_early.tolist(),
+        R1=r1_early.tolist(),
+        R2=r2_early.tolist(),
+        g0=g0_early.tolist(),
+        hold_time=4.0,
+        burn_in=10.0,
+    )
+    assert det_list_mf.mean_curvature_g0 == pytest.approx(0.40)
+    det_list_ring = detect_chimera_collapse(
+        t=t_early.tolist(),
+        rho_std=rs_early.tolist(),
+        g0=g0_early.tolist(),
+        hold_time=4.0,
+        burn_in=10.0,
+    )
+    assert det_list_ring.mean_curvature_g0 == pytest.approx(0.40)
+    with pytest.raises(ValueError, match="g0 shape"):
+        detect_chimera_collapse(
+            t=t_early.tolist(),
+            R1=r1_early.tolist(),
+            R2=r2_early.tolist(),
+            g0=g0_early[:-1].tolist(),
+        )
+    with pytest.raises(ValueError, match="g0 shape"):
+        detect_chimera_collapse(
+            t=t_early.tolist(),
+            rho_std=rs_early.tolist(),
+            g0=g0_early[:-1].tolist(),
+        )
+
 
 def test_weibull_aging_recovery_km_and_scaling() -> None:
     rng = make_pcg64_rng(424242)
