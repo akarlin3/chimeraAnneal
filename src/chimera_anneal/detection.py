@@ -270,7 +270,13 @@ def detect_chimera_collapse(
             if not np.any(mask):
                 mask = np.ones_like(tt, dtype=bool)
             coherence = float(np.mean(np.abs(r1[mask] - r2[mask])))
-            mean_g0 = float(np.mean(g0[mask])) if g0 is not None else float("nan")
+            if g0 is not None:
+                g0_arr = np.asarray(g0, dtype=np.float64)
+                if g0_arr.shape != tt.shape:
+                    raise ValueError(f"g0 shape {g0_arr.shape} must match t shape {tt.shape}.")
+                mean_g0 = float(np.mean(g0_arr[mask]))
+            else:
+                mean_g0 = float("nan")
         elif rho_std is not None:
             rs = np.asarray(rho_std, dtype=np.float64)
             substrate = "nonlocal-ring"
@@ -291,7 +297,13 @@ def detect_chimera_collapse(
             if not np.any(mask):
                 mask = np.ones_like(tt, dtype=bool)
             coherence = float(np.mean(rs[mask]))
-            mean_g0 = float(np.mean(g0[mask])) if g0 is not None else float("nan")
+            if g0 is not None:
+                g0_arr = np.asarray(g0, dtype=np.float64)
+                if g0_arr.shape != tt.shape:
+                    raise ValueError(f"g0 shape {g0_arr.shape} must match t shape {tt.shape}.")
+                mean_g0 = float(np.mean(g0_arr[mask]))
+            else:
+                mean_g0 = float("nan")
         else:
             raise ValueError("Specify `(R1, R2)` for mean-field or `rho_std` for ring detection.")
 
