@@ -16,6 +16,7 @@ Implements the two canonical chimera substrates studied in the companion
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 from typing import Literal
 
@@ -238,6 +239,11 @@ class TwoPopMeanField:
         if x0.shape != (2 * self.n_per_pop,):
             raise ValueError(f"Expected theta0 of shape ({2 * self.n_per_pop},), got {x0.shape}")
 
+        if not math.isfinite(t_max) or t_max <= 0.0:
+            raise ValueError(f"t_max must be a finite value > 0, got {t_max!r}")
+        if not math.isfinite(dt) or dt <= 0.0:
+            raise ValueError(f"dt must be a finite value > 0, got {dt!r}")
+
         decimate = max(1, int(decimate))
         method_norm = method.lower()
 
@@ -458,6 +464,11 @@ class RingTrajectory:
     stopped_early: bool
 
 
+# Public defaults of NonlocalRingSubstrate.integrate early-stop options (rk4 only).
+_RING_STOP_EPS_DEFAULT = 0.04
+_RING_DT_HOLD_DEFAULT = 30.0
+
+
 class NonlocalRingSubstrate:
     """Nonlocally coupled ``N``-oscillator Kuramoto-Sakaguchi ring.
 
@@ -588,10 +599,18 @@ class NonlocalRingSubstrate:
         dt: float = 0.05,
         decimate: int = 10,
         method: Literal["rk4", "dop853"] = "rk4",
-        stop_eps: float | None = 0.04,
-        dt_hold: float = 30.0,
+        stop_eps: float | None = _RING_STOP_EPS_DEFAULT,
+        dt_hold: float = _RING_DT_HOLD_DEFAULT,
     ) -> RingTrajectory:
-        """Integrate the ``N``-oscillator ring deterministically."""
+        """Integrate the ``N``-oscillator ring deterministically.
+
+        Early stopping (``stop_eps`` / ``dt_hold``, defaults 0.04 / 30.0) is
+        ``rk4``-only; ``method="dop853"`` always integrates the full ``t_max``.
+        For ``dop853`` a ``UserWarning`` is emitted if early stopping is
+        requested with non-default ``stop_eps`` / ``dt_hold``; the defaults,
+        and ``stop_eps=None``, are silent.
+        ``t_max`` and ``dt`` must be finite and positive (``ValueError``).
+        """
         x0 = (
             self.initial_conditions(seed=seed)
             if theta0 is None
@@ -600,11 +619,33 @@ class NonlocalRingSubstrate:
         if x0.shape != (self.n_oscillators,):
             raise ValueError(f"Expected theta0 of shape ({self.n_oscillators},), got {x0.shape}")
 
+        if not math.isfinite(t_max) or t_max <= 0.0:
+            raise ValueError(f"t_max must be a finite value > 0, got {t_max!r}")
+        if not math.isfinite(dt) or dt <= 0.0:
+            raise ValueError(f"dt must be a finite value > 0, got {dt!r}")
+
         decimate = max(1, int(decimate))
-        backend = "numba" if self.use_numba else "numpy-fft"
+        if self.use_numba:
+            backend = "numba"
+        elif self.kernel == "tophat":
+            backend = "scipy-uniform"
+        else:
+            backend = "numpy-fft"
         method_norm = method.lower()
 
         if method_norm == "dop853":
+            early_stop_requested = (
+                stop_eps is not None
+                and stop_eps > 0.0
+                and (stop_eps != _RING_STOP_EPS_DEFAULT or dt_hold != _RING_DT_HOLD_DEFAULT)
+            )
+            if early_stop_requested:
+                warnings.warn(
+                    "stop_eps/dt_hold are ignored for method='dop853' (early "
+                    "stopping is rk4-only); integrating the full t_max.",
+                    UserWarning,
+                    stacklevel=2,
+                )
             n_eval = max(1, int(round(t_max / (dt * decimate))))
             t_eval = np.linspace(0.0, float(t_max), n_eval + 1)
             sol = solve_ivp(
